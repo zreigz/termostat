@@ -26,24 +26,23 @@ Nowa płytka skanuje kanały 11–26 i wybiera jedyny otwarty koordynator, któr
 
 Po dołączeniu program sprawdza model CESA V2, odczytuje tabelę i uzupełnia powiązania Basic, Thermostat i Temperature Measurement w aktywnym oknie identyfikacji. Wpis termostatu innego urządzenia na EP1 wstrzymuje rejestrację. Po potwierdzeniu trzech wpisów program wysyła nastawę i pierwszy ważny pomiar. Panel pompy potwierdza przypisanie do obiegu. Kolejne raporty są wysyłane co około 30 sekund.
 
+### Zmiana nastawy
+
+- **Jedno krótkie kliknięcie BOOT** podnosi nastawę o 1°C.
+- **Dwa szybkie kliknięcia BOOT** obniżają nastawę o 1°C. Drugie naciśnięcie rozpocznij w ciągu 350 ms od puszczenia przycisku. Pojedyncze kliknięcie czeka na to okno, żeby podwójne nie spowodowało chwilowego zwiększenia nastawy.
+- Długie przytrzymanie przycisku nie zmienia nastawy. Używaj przycisku po uruchomieniu płytki.
+
 | Komenda USB | Działanie |
 |---|---|
 | `set=16` | Ustawia 16°C. Można podać np. `set=19.5`. |
 | `status` | Pokazuje stan radia, odczyt AHT20, nastawę i wynik jej weryfikacji. |
 | `log` | Odtwarza ostatnie komunikaty. |
-| `wifi` | Pokazuje nazwę sieci i adres panelu WWW. |
 | `help` | Pokazuje dostępne komendy. |
 
 Nastawa początkowa po restarcie wynosi **16°C**. Akceptowany zakres wynosi 5–32°C. Program potwierdza nastawę przez odczyt z pompy. Komunikat `atlantic.active` oznacza, że pompa zwróciła raportowaną temperaturę jako odczyt pokojowy. Program przesyła wartości, a decyzje o włączeniu ogrzewania pozostają w pompie.
 
-## Panel WWW
-
-1. Przy działającym ESP32 krótko naciśnij i puść **BOOT**. Panel włączy się na 5 minut. Kolejne naciśnięcie liczy czas od nowa. Pełną nazwę sieci pokaże komenda `wifi` w Serial Monitorze.
-2. Na telefonie albo komputerze połącz się z siecią Wi‑Fi **Termostat-…**. Hasło pojawi się na LCD. Jeśli telefon zgłosi brak internetu, zachowaj połączenie z siecią termostatu.
-3. Otwórz **http://192.168.4.1**, wpisz nową nastawę i wybierz **Zapisz nastawę**. Panel rozróżnia zapis na płytce od potwierdzenia przez pompę. Aktualny odczyt odświeża się co 10 sekund, gdy strona jest widoczna.
-
-Panel obsługuje jedno urządzenie Wi‑Fi naraz i podczas tych 5 minut działa równolegle z Zigbee. Po upływie czasu Wi‑Fi wyłącza się, a termostat nadal komunikuje się przez Zigbee. Hasło składa się z ośmiu losowych cyfr i jest zapisywane w pamięci ESP32. Po aktualizacji wcześniejsze hasło o innym formacie zostanie zastąpione przy pierwszym uruchomieniu panelu. Zmiana nastawy przez WWW działa tak samo jak `set=` przez USB i obowiązuje do restartu ESP32. [Espressif opisuje współdzielenie radia przez Wi‑Fi i Zigbee](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/coexist.html).
+Serial Monitor wymaga zakończenia linii **New Line** lub **Both NL & CR**. Komendy akceptują małe i wielkie litery oraz spacje na początku i końcu.
 
 ### Sprawdzenie po wgraniu
 
-Po naciśnięciu BOOT sprawdź, czy telefon widzi sieć termostatu. Otwórz panel, zmień nastawę i poczekaj na komunikat o potwierdzeniu przez pompę. Porównaj stan ekranu z odpowiedzią `status` przy 115200 baud. Po pięciu minutach sprawdź, czy sieć Wi‑Fi zniknęła, a w logu nadal pojawiają się raporty Zigbee. W razie niestabilnej łączności zamknij stronę i sprawdź, czy zwykłe raportowanie wraca po zamknięciu panelu.
+Po starcie nastawa wynosi 16°C. Kliknij raz BOOT i sprawdź, czy LCD pokaże 17°C. Kliknij szybko dwa razy i sprawdź, czy wróci do 16°C. W stanie połączenia odczytaj komendą `status`, czy pompa potwierdziła ostatnią nastawę.

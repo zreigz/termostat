@@ -13,7 +13,6 @@
 #include <ezbee/zcl/cluster/thermostat_desc.h>
 #include "odczyt.h"
 #include "diagnostyka.h"
-#include "web_ui.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32C5) || !defined(ZIGBEE_MODE_ED)
 #error "Wybierz ESP32C5 Dev Module i Zigbee ED (end device)."
@@ -425,7 +424,16 @@ void radioTick() {
   }
 }
 
-bool setTemperature(const char *p, const char *source) {
+constexpr int16_t minSetpoint = 500, maxSetpoint = 3200;
+
+void updateTarget(int16_t centi, const char *source) {
+  desired = centi;
+  setConfirmed = false;
+  nextSet = nextVerify = millis();
+  logEvent("set", "target_centi=%d source=%s", desired, source);
+}
+
+bool setTemperature(const char *p) {
   unsigned whole = 0, digits = 0;
   while (*p >= '0' && *p <= '9' && digits < 2) {
     whole = whole * 10 + unsigned(*p++ - '0'); ++digits;
@@ -439,11 +447,8 @@ bool setTemperature(const char *p, const char *source) {
     if (*p >= '0' && *p <= '9') part += unsigned(*p++ - '0');
   }
   unsigned centi = whole * 100 + part;
-  if (*p || centi < 500 || centi > 3200) return false;
-  desired = centi;
-  setConfirmed = false;
-  nextSet = nextVerify = millis();
-  logEvent("set", "target_centi=%d source=%s", desired, source);
+  if (*p || centi < minSetpoint || centi > maxSetpoint) return false;
+  updateTarget(centi, "usb");
   return true;
 }
 const char *stateLabel() {
@@ -456,28 +461,80 @@ const char *stateLabel() {
   if (stage == Stage::Identify || stage == Stage::IdentifyReply) return "DODAJ TERMOSTAT";
   return "REJESTRACJA";
 }
-bool webRead(WebStatus &s) {
-  if (started && !esp_zigbee_lock_acquire(pdMS_TO_TICKS(40))) return false;
-  s = {stateLabel(), room.valid ? room.value : invalidTemperature, desired, setConfirmed};
-  if (started) esp_zigbee_lock_release();
-  return true;
-}
-bool webSet(const char *value) {
-  if (started && !esp_zigbee_lock_acquire(pdMS_TO_TICKS(40))) return false;
-  bool ok = setTemperature(value, "www");
-  if (started) esp_zigbee_lock_release();
-  return ok;
-}
-void readWebButton() {
-  static bool raw = false, stable = false;
-  static uint32_t changed = 0;
-  bool down = digitalRead(28) == LOW;
-  if (down != raw) { raw = down; changed = millis(); }
-  if (raw != stable && millis() - changed >= 40) {
-    stable = raw;
-    if (!stable) requestWebWindow();
+constexpr uint8_t bootPin = 28;
+class BootClicks {
+ public:
+  int update(bool down, uint32_t now) {
+    if (down != raw) {
+      raw = down;
+      changedAt = now;
+    }
+    if (raw != stable && now - changedAt >= 35) {
+      stable = raw;
+      if (stable) {
+        pressedAt = changedAt;
+        if (pending && pressedAt - releasedAt >= doubleWindow) {
+          pending = false;
+          return 1;
+        }
+      } else if (changedAt - pressedAt <= 600) {
+        if (pending) {
+          pending = false;
+          return -1;
+        }
+        pending = true;
+        releasedAt = changedAt;
+      } else if (pending) {
+        pending = false;
+        return 1;
+      }
+    }
+    if (pending && !raw && !stable && now - releasedAt >= doubleWindow) {
+      pending = false;
+      return 1;
+    }
+    return 0;
   }
+ private:
+  static constexpr uint32_t doubleWindow = 350;
+  bool raw = false, stable = false, pending = false;
+  uint32_t changedAt = 0, pressedAt = 0, releasedAt = 0;
+};
+
+void readBootButton() {
+  static BootClicks button;
+  int action = button.update(digitalRead(bootPin) == LOW, millis());
+  if (!action) return;
+  int16_t next = constrain(desired + action * 100, int(minSetpoint), int(maxSetpoint));
+  if (next != desired) updateTarget(next, "boot");
+  else logEvent("set.limit", "target_centi=%d source=boot", desired);
 }
+
+constexpr char usbCommands[] = "set=16 | status | help | log";
+
+bool commandSpace(char c) { return c == ' ' || c == '\t'; }
+
+void handleSerialLine(char *line, size_t length, bool overflow) {
+  if (overflow) {
+    logEvent("serial.error", "linia zbyt dluga lub niedozwolony znak; %s", usbCommands);
+    return;
+  }
+  while (length && commandSpace(line[length - 1])) --length;
+  line[length] = 0;
+  while (commandSpace(*line)) ++line;
+  if (!*line) return;
+  for (char *p = line; *p; ++p)
+    if (*p >= 'A' && *p <= 'Z') *p = char(*p - 'A' + 'a');
+
+  if (!strcmp(line, "status"))
+    logEvent("status", "stan=%s temp_centi=%d cel_centi=%d kanal=%u bind=%u potw_nastawe=%u",
+             stateLabel(), room.valid ? room.value : invalidTemperature, desired, networkChannel, bindings, setConfirmed);
+  else if (!strcmp(line, "help")) logEvent("help", "%s; zakres nastawy 5..32 C", usbCommands);
+  else if (!strcmp(line, "log")) replayLog();
+  else if (strncmp(line, "set=", 4) || !setTemperature(line + 4))
+    logEvent("serial.error", "nieznana komenda albo niepoprawna nastawa; %s", usbCommands);
+}
+
 void serialInput() {
   static char line[40];
   static size_t length = 0;
@@ -485,22 +542,17 @@ void serialInput() {
   for (unsigned i = 0; i < 100 && Serial.available(); ++i) {
     int c = Serial.read();
     if (c == '\n' || c == '\r') {
-      line[length] = 0;
-      if (!overflow && !strcmp(line, "status"))
-        logEvent("status", "stan=%s temp_centi=%d cel_centi=%d kanal=%u bind=%u potw_nastawe=%u",
-                 stateLabel(), room.valid ? room.value : invalidTemperature, desired, networkChannel, bindings, setConfirmed);
-      else if (!overflow && !strcmp(line, "help"))
-        logEvent("help", "set=16 | status | wifi | help | log; zakres nastawy 5..32 C");
-      else if (!overflow && !strcmp(line, "log")) replayLog();
-      else if (!overflow && !strcmp(line, "wifi")) logWebStatus();
-      else if ((overflow || length) && (overflow || strncmp(line, "set=", 4) || !setTemperature(line + 4, "usb")))
-        logEvent("serial.error", "uzyj set=16 (5..32 C), status, help lub log");
+      handleSerialLine(line, length, overflow);
       length = 0;
       overflow = false;
-    } else if (c >= 32 && c <= 126 && length < sizeof(line) - 1) line[length++] = c;
-    else overflow = true;
+    } else if ((c == '\t' || (c >= 32 && c <= 126)) && length < sizeof(line) - 1) {
+      line[length++] = char(c);
+    } else {
+      overflow = true;
+    }
   }
 }
+
 
 bool addIdentity(ezb_af_ep_desc_t ep) {
   auto cluster = ezb_af_endpoint_get_cluster_desc(ep, basic, EZB_ZCL_CLUSTER_SERVER);
@@ -562,13 +614,10 @@ struct Display {
   uint8_t channel, mask;
   bool active, sent, confirmed;
   uint32_t age;
-  char wifi[webPasswordLength + 1]{};
 };
 Display snapshot() {
-  Display s{stateLabel(), room.valid ? room.value : invalidTemperature, desired, networkChannel,
-            bindings, verified, reportSent, setConfirmed, reportSent ? (millis() - lastReport)/1000 : 0};
-  snprintf(s.wifi, sizeof(s.wifi), "%s", webPassword());
-  return s;
+  return {stateLabel(), room.valid ? room.value : invalidTemperature, desired, networkChannel,
+          bindings, verified, reportSent, setConfirmed, reportSent ? (millis() - lastReport)/1000 : 0};
 }
 void draw(const Display &s) {
   constexpr uint16_t bg = 0x08a4, card = 0x1928, muted = 0x9d37, cyan = 0x4eff, amber = 0xff00;
@@ -626,13 +675,12 @@ void draw(const Display &s) {
     }
   }
   bool sensorChanged = (s.current == invalidTemperature) != (last.current == invalidTemperature);
-  if (first || s.sent != last.sent || s.age != last.age || sensorChanged || strcmp(s.wifi, last.wifi)) {
+  if (first || sensorChanged) {
     lcd.fillRect(12, 150, 296, 10, bg);
     lcd.setCursor(12, 151);
-    if (s.wifi[0]) snprintf(buf, sizeof(buf), "WWW 192.168.4.1  HASLO %s", s.wifi);
-    else if (s.sent && s.current != invalidTemperature)
-      snprintf(buf, sizeof(buf), "Raport %lu s temu   BOOT: WWW", (unsigned long)s.age);
-    else snprintf(buf, sizeof(buf), "AHT20 %s   BOOT: WWW", s.current == invalidTemperature ? "BRAK POMIARU" : "OK");
+    if (s.current == invalidTemperature)
+      snprintf(buf, sizeof(buf), "AHT20 BRAK POMIARU   BOOT: 1x +1C / 2x -1C");
+    else snprintf(buf, sizeof(buf), "BOOT: 1x +1C / 2x -1C   USB 115200");
     lcd.print(buf);
   }
   last = s;
@@ -645,7 +693,7 @@ void startThermostat() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(10);
   room.begin();
-  pinMode(28, INPUT_PULLUP);
+  pinMode(bootPin, INPUT_PULLUP);
   pinMode(10, OUTPUT);
   pinMode(4, OUTPUT);
   digitalWrite(4, HIGH);
@@ -655,10 +703,9 @@ void startThermostat() {
   lcd.setTextWrap(false);
   digitalWrite(10, HIGH);
   logEvent("boot", "autonomiczny_termostat AHT20 SDA=2 SCL=3 domyslna_nastawa=16.00C");
-  logEvent("help", "USB 115200: set=16 | status | wifi | help | log");
+  logEvent("help", "USB 115200: %s", usbCommands);
   started = initRadio();
   if (!started) move(Stage::Fault);
-  initWeb(webRead, webSet);
 }
 
 void runThermostat() {
@@ -675,6 +722,7 @@ void runThermostat() {
   Display display{};
   if (!started || esp_zigbee_lock_acquire(pdMS_TO_TICKS(20))) {
     serialInput();
+    readBootButton();
     if (started) radioTick();
     if (reached(screenAt)) {
       screenAt = millis() + 1000;
@@ -683,8 +731,6 @@ void runThermostat() {
     }
     if (started) esp_zigbee_lock_release();
   }
-  readWebButton();
-  serviceWeb();
   if (redraw) draw(display);
   serviceLog();
   delay(10);
