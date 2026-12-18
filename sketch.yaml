@@ -1,1 +1,1 @@
-default_fqbn: esp32:esp32:esp32c5:FlashSize=4M,PartitionScheme=zigbee,ZigbeeMode=ed,CDCOnBoot=cdc
+default_fqbn: esp32:esp32:esp32c5:FlashSize=4M,PartitionScheme=custom,ZigbeeMode=ed,CDCOnBoot=cdc

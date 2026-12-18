@@ -12,6 +12,8 @@ Entry history[capacity];
 uint32_t newest = 0;
 portMUX_TYPE logMux = portMUX_INITIALIZER_UNLOCKED;
 uint32_t nextToSend = 1;
+bool usbInput = false;
+uint32_t lastInput = 0;
 char output[220];
 size_t position = 0, length = 0;
 
@@ -66,8 +68,14 @@ void replayLog() {
                     (unsigned long)nextToSend, capacity);
 }
 
+void noteUsbInput() {
+  usbInput = true;
+  lastInput = millis();
+}
+
 void serviceLog() {
-  if (!Serial) return;
+  if (millis() - lastInput >= 5000) usbInput = false;
+  if (!Serial && !usbInput) return;
   for (int i = 0; i < 8; ++i) {
     int room = Serial.availableForWrite();
     if (room <= 0 || (position == length && !prepareLine())) return;
