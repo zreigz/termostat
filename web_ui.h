@@ -1,6 +1,8 @@
 #pragma once
 #include <stdint.h>
 
+constexpr unsigned webPasswordLength = 8;
+
 struct WebStatus {
   const char *state;
   int16_t current;

@@ -42,7 +42,7 @@ Nastawa początkowa po restarcie wynosi **16°C**. Akceptowany zakres wynosi 5�
 2. Na telefonie albo komputerze połącz się z siecią Wi‑Fi **Termostat-…**. Hasło pojawi się na LCD. Jeśli telefon zgłosi brak internetu, zachowaj połączenie z siecią termostatu.
 3. Otwórz **http://192.168.4.1**, wpisz nową nastawę i wybierz **Zapisz nastawę**. Panel rozróżnia zapis na płytce od potwierdzenia przez pompę. Aktualny odczyt odświeża się co 10 sekund, gdy strona jest widoczna.
 
-Panel obsługuje jedno urządzenie Wi‑Fi naraz i podczas tych 5 minut działa równolegle z Zigbee. Po upływie czasu Wi‑Fi wyłącza się, a termostat nadal komunikuje się przez Zigbee. Hasło jest losowane przy pierwszym uruchomieniu i zapisywane w pamięci ESP32. Zmiana nastawy przez WWW działa tak samo jak `set=` przez USB i obowiązuje do restartu ESP32. [Espressif opisuje współdzielenie radia przez Wi‑Fi i Zigbee](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/coexist.html).
+Panel obsługuje jedno urządzenie Wi‑Fi naraz i podczas tych 5 minut działa równolegle z Zigbee. Po upływie czasu Wi‑Fi wyłącza się, a termostat nadal komunikuje się przez Zigbee. Hasło składa się z ośmiu losowych cyfr i jest zapisywane w pamięci ESP32. Po aktualizacji wcześniejsze hasło o innym formacie zostanie zastąpione przy pierwszym uruchomieniu panelu. Zmiana nastawy przez WWW działa tak samo jak `set=` przez USB i obowiązuje do restartu ESP32. [Espressif opisuje współdzielenie radia przez Wi‑Fi i Zigbee](https://docs.espressif.com/projects/esp-idf/en/latest/esp32c5/api-guides/coexist.html).
 
 ### Sprawdzenie po wgraniu
 

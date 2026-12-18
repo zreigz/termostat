@@ -562,7 +562,7 @@ struct Display {
   uint8_t channel, mask;
   bool active, sent, confirmed;
   uint32_t age;
-  char wifi[13]{};
+  char wifi[webPasswordLength + 1]{};
 };
 Display snapshot() {
   Display s{stateLabel(), room.valid ? room.value : invalidTemperature, desired, networkChannel,

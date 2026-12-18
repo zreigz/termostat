@@ -19,7 +19,7 @@ bool requested = false;
 uint32_t requestedAt = 0;
 bool routesReady = false;
 uint32_t nextStart = 0;
-char pass[13]{};
+char pass[webPasswordLength + 1]{};
 char token[33]{};
 char name[24]{};
 
@@ -165,13 +165,16 @@ void startWeb() {
   if (!pass[0]) {
     Preferences settings;
     bool opened = settings.begin("termostat-web", false);
-    constexpr char alphabet[] = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-    static_assert(sizeof(alphabet) == 33);
-    size_t saved = opened ? settings.getString("password", pass, sizeof(pass)) : 0;
-    if (saved != sizeof(pass) || strspn(pass, alphabet) != sizeof(pass) - 1) {
-      esp_fill_random(bytes, sizeof(pass) - 1);
-      for (unsigned i = 0; i < sizeof(pass) - 1; ++i) pass[i] = alphabet[bytes[i] & 31];
-      pass[sizeof(pass) - 1] = 0;
+    constexpr char digits[] = "0123456789";
+    size_t saved = opened && settings.getStringLength("password") == sizeof(pass)
+        ? settings.getString("password", pass, sizeof(pass)) : 0;
+    if (saved != sizeof(pass) || strspn(pass, digits) != webPasswordLength) {
+      // Draw uniformly from 00000000 through 99999999, including leading zeroes.
+      constexpr uint32_t combinations = 100000000;
+      constexpr uint32_t limit = UINT32_MAX - UINT32_MAX % combinations;
+      uint32_t random;
+      do { random = esp_random(); } while (random >= limit);
+      snprintf(pass, sizeof(pass), "%08lu", static_cast<unsigned long>(random % combinations));
       if (opened && !settings.putString("password", pass))
         logEvent("wifi.error", "zapis_hasla");
     }
